@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Shooter Space 馃寣 Cyber-Fixed</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap');
+        body, html { margin: 0; padding: 0; overflow: hidden; height: 100dvh; background: #000; font-family: sans-serif; touch-action: none; color: white; }
+        canvas { display: block; filter: brightness(0.9) contrast(1.2); }
+        
+        /* HUD - Top Left */
+        #ui-layer {
+            position: absolute; top: 20px; left: 20px; z-index: 100;
+            background: rgba(0, 10, 25, 0.8); border-left: 4px solid #00f2ff;
+            padding: 15px 25px; border-radius: 4px; cursor: pointer; backdrop-filter: blur(15px);
+        }
+        #score-val { font-family: 'Orbitron'; font-size: 32px; font-weight: 900; }
+        #secret-box { display: none; margin-top: 10px; border: 1px solid #00f2ff; padding: 8px; background: #000; }
+        #pass-input { background: transparent; border: none; color: #0f0; outline: none; text-align: center; width: 100%; font-size: 18px; letter-spacing: 5px; }
+
+        .hp-container { width: 150px; height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 10px; margin-top: 10px; overflow: hidden; }
+        .hp-fill { height: 100%; background: #00ff88; box-shadow: 0 0 15px #00ff88; transition: width 0.4s; }
+
+        /* --- CYBER UI MESSENGER --- */
+        .chat-bg { background: #070a0e url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png'); background-blend-mode: overlay; height: 100%; display: flex; flex-direction: column; }
+        #chat-box { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth; }
+        
+        .msg { padding: 12px 16px; border-radius: 18px; max-width: 75%; font-size: 15px; position: relative; word-wrap: break-word; color: white; animation: fadeIn 0.3s; backdrop-filter: blur(5px); }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+        .sent { align-self: flex-end; background: linear-gradient(135deg, #005c4b, #008069); border-bottom-right-radius: 2px; border-right: 3px solid #00f2ff; }
+        .received { align-self: flex-start; background: rgba(40, 50, 60, 0.8); border-bottom-left-radius: 2px; border-left: 3px solid #00f2ff; }
+        
+        .ghost-active { border: 1px dashed #ff4400 !important; }
+        .reaction-badge { position: absolute; bottom: -8px; right: 10px; background: white; border-radius: 10px; padding: 0 5px; color: black; font-size: 11px; font-weight: bold; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body oncontextmenu="return false;">
+
+    <!-- GAME VIEW -->
+    <div id="game-view">
+        <div id="ui-layer" onclick="handleHUDClick()">
+            <div style="font-size: 8px; font-weight: bold; color: #00f2ff;">CORE_LINK_ESTABLISHED</div>
+            <div id="score-display">
+                <span id="score-val">0000</span>
+                <div id="secret-box">
+                    <input type="password" id="pass-input" maxlength="4" placeholder="CODE" oninput="checkAccess(this)">
+                </div>
+            </div>
+            <div class="hp-container"><div id="hp-fill" class="hp-fill" style="width: 100%;"></div></div>
+            <div id="power-tag" class="text-[7px] text-yellow-400 font-bold mt-2 uppercase">Weapon: Dual_Laser</div>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <!-- SECRET MESSENGER (Cyber UI) -->
+    <div id="messenger-view" class="hidden h-screen flex flex-col chat-bg">
+        <header class="p-4 bg-black/80 flex items-center justify-between border-b border-cyan-900/40 backdrop-blur-lg">
+            <div class="flex items-center">
+                <div onclick="switchUser()" class="w-11 h-11 bg-cyan-900 border border-cyan-400 rounded-full flex items-center justify-center mr-3 text-xl cursor-pointer active:scale-90">馃殌</div>
+                <div>
+                    <h3 id="id-label" class="font-bold text-sm tracking-widest">ID</h3>
+                    <p id="typing-status" class="text-[9px] text-green-400 font-bold uppercase italic">Link Active</p>
+                </div>
+            </div>
+            <div class="flex space-x-6 text-xl">
+                <button onclick="toggleGhostMode()" id="ghost-btn" class="opacity-30">馃懟</button>
+                <button onclick="initiateCall('audio')">馃摓</button>
+                <button onclick="initiateCall('video')">馃摴</button>
+                <button onclick="location.reload()" class="text-red-500">鉁�</button>
+            </div>
+        </header>
+        
+        <div id="chat-box"></div>
+
+        <footer class="p-3 bg-black/90 flex items-center gap-3 border-t border-white/5">
+            <label class="text-3xl cursor-pointer active:scale-90">馃摲<input type="file" id="photo-file" class="hidden" accept="image/*" onchange="sendPhoto(this)"></label>
+            <input type="text" id="msg-input" oninput="notifyTyping()" placeholder="Message..." class="flex-1 bg-zinc-900 text-white p-3 rounded-xl outline-none border border-zinc-800 focus:border-cyan-600 transition">
+            <button onclick="handleSendClick()" class="bg-cyan-700 w-12 h-12 rounded-full flex items-center justify-center shadow-lg active:scale-90 transition">鉃�</button>
+        </footer>
+    </div>
+
+    <!-- CALL OVERLAY -->
+    <div id="call-overlay" class="hidden fixed inset-0 z-[500] bg-black">
+        <video id="remote-video" autoplay playsinline class="w-full h-full object-cover"></video>
+        <video id="local-video" class="hidden absolute top-5 right-5 w-24 h-36 border-2 border-cyan-400 rounded z-[510]" autoplay muted playsinline></video>
+        <div class="absolute bottom-16 left-0 right-0 flex justify-center space-x-12">
+            <button onclick="endCall()" class="bg-red-600 w-16 h-16 rounded-full text-white text-3xl">鉁�</button>
+            <button id="ans-btn" onclick="acceptCall()" class="hidden bg-green-600 w-16 h-16 rounded-full text-white text-3xl animate-bounce">鉁�</button>
+        </div>
+    </div>
+
+    <audio id="remote-audio" autoplay></audio>
+
+    <script>
+        // --- 1. FIREBASE CONFIG ---
+        const config = { apiKey: "https://shooter-space-343fd-default-rtdb.firebaseio.com/", databaseURL: "https://console.firebase.google.com/u/0/project/shooter-space-343fd/database/shooter-space-343fd-default-rtdb/data/~2F" }; 
+        let myId = localStorage.getItem('space_uid') || "userA";
+        localStorage.setItem('space_uid', myId);
+        document.getElementById('id-label').innerText = myId;
+        const getFriendId = () => (myId === "userA" ? "userB" : "userA");
+
+        let db = null, isGhostMode = false;
+        if(config.apiKey && config.apiKey !== "YOUR_KEY") { 
+            firebase.initializeApp(config); 
+            db = firebase.database(); 
+        }
+
+        // --- 2. GAME ENGINE ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+        let score = 0, hearts = 5, gameActive = true;
+        let p = { x: canvas.width/2, y: canvas.height-150, tx: canvas.width/2, ty: canvas.height-150, weapon: 'dual', powerTimer: 0 };
+        let bullets = [], enemies = [], stars = [], powerups = [];
+
+        for(let i=0; i<80; i++) stars.push({x: Math.random()*canvas.width, y: Math.random()*canvas.height, r: Math.random()*1.5, v: Math.random()*3 + 1});
+
+        window.addEventListener('mousemove', e => { p.tx = e.clientX; p.ty = e.clientY; });
+        window.addEventListener('touchmove', e => { p.tx = e.touches[0].clientX; p.ty = e.touches[0].clientY; });
+
+        setInterval(() => {
+            if(!gameActive) return;
+            const bSpeed = -24;
+            if(p.weapon === 'dual' || p.weapon === 'rapid') {
+                bullets.push({x: p.x-20, y: p.y-45, vx: 0, vy: bSpeed, t: 'laser'});
+                bullets.push({x: p.x+20, y: p.y-45, vx: 0, vy: bSpeed, t: 'laser'});
+            } else if(p.weapon === 'spread') {
+                bullets.push({x: p.x, y: p.y-45, vx: 0, vy: bSpeed, t: 'laser'}, {x: p.x, y: p.y-45, vx: -6, vy: bSpeed}, {x: p.x, y: p.y-45, vx: 6, vy: bSpeed});
+            } else if(p.weapon === 'heavy') {
+                bullets.push({x: p.x, y: p.y-60, vx: 0, vy: -28, t: 'heavy'});
+            } else if(p.weapon === 'wave') {
+                bullets.push({x: p.x, y: p.y-45, vx: 0, vy: bSpeed, t: 'wave', time: 0});
+            } else if(p.weapon === 'burst') {
+                for(let i=0; i<10; i++) { let ang = (i*Math.PI*2)/10; bullets.push({x: p.x, y: p.y-20, vx: Math.cos(ang)*15, vy: Math.sin(ang)*15, t: 'laser'}); }
+            }
+        }, 150);
+
+        function gameLoop() {
+            if(!gameActive) return;
+            ctx.fillStyle = "#000"; ctx.fillRect(0,0,canvas.width, canvas.height); 
+            stars.forEach(s => { ctx.fillStyle = `rgba(255,255,255,${Math.random()})`; ctx.fillRect(s.x, s.y, s.r, s.r); s.y += s.v; if(s.y > canvas.height) s.y=0; });
+            p.x += (p.tx - p.x) * 0.18; p.y += (p.ty - p.y) * 0.18;
+            if(p.powerTimer > 0) { p.powerTimer--; if(p.powerTimer <= 0) { p.weapon = 'dual'; document.getElementById('power-tag').innerText = "Weapon: Dual_Laser"; }}
+            ctx.save(); ctx.translate(p.x, p.y);
+            let grd = ctx.createLinearGradient(-30, 0, 30, 0); grd.addColorStop(0, "#7f8c8d"); grd.addColorStop(0.5, "#fff"); grd.addColorStop(1, "#7f8c8d");
+            ctx.shadowBlur = 30; ctx.shadowColor = "#00f2ff"; ctx.fillStyle = grd;
+            ctx.beginPath(); ctx.moveTo(0, -60); ctx.lineTo(-40, 30); ctx.lineTo(-15, 10); ctx.lineTo(15, 10); ctx.lineTo(40, 30); ctx.closePath(); ctx.fill();
+            ctx.restore();
+            bullets.forEach((b, i) => {
+                b.x += b.vx || 0; b.y += b.vy;
+                if(b.t === 'wave') { b.time = (b.time || 0) + 0.25; b.x += Math.sin(b.time)*18; }
+                ctx.fillStyle = "#fff"; ctx.shadowBlur = 10; ctx.shadowColor = b.t==='heavy'?"#f0f":"#0ff";
+                if(b.t === 'heavy') ctx.fillRect(b.x-12, b.y, 24, 60); else ctx.fillRect(b.x-2.5, b.y, 5, 35);
+                if(b.y < -100) bullets.splice(i, 1);
+            });
+            if(Math.random() < 0.006) powerups.push({x: Math.random()*canvas.width, y: -50, t: ['spread','rapid','heavy','wave','burst'][Math.floor(Math.random()*5)]});
+            powerups.forEach((pw, i) => {
+                pw.y += 2.8; ctx.fillStyle = "#ffea00"; ctx.beginPath(); ctx.arc(pw.x, pw.y, 16, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle="#000"; ctx.font="900 14px Orbitron"; ctx.textAlign="center"; ctx.fillText(pw.t[0].toUpperCase(), pw.x, pw.y+5);
+                if(Math.hypot(p.x-pw.x, p.y-pw.y) < 45) { p.weapon = pw.t; p.powerTimer = 600; document.getElementById('power-tag').innerText = "SYSTEM: " + pw.t.toUpperCase(); powerups.splice(i, 1); }
+            });
+            if(Math.random() < 0.04) enemies.push({ x: Math.random()*canvas.width, y: -100, t: Math.floor(Math.random()*3), v: Math.random()*2+3.5 });
+            enemies.forEach((en, ei) => {
+                en.y += en.v; ctx.fillStyle = en.t === 0 ? "#64DD17" : "#D500F9"; ctx.beginPath(); ctx.arc(en.x, en.y, 24, 0, Math.PI*2); ctx.fill();
+                if(Math.hypot(p.x-en.x, p.y-en.y) < 55) { hearts--; enemies.splice(ei, 1); updateHUD(); }
+                bullets.forEach((b, bi) => { if(Math.hypot(b.x-en.x, b.y-en.y) < 40) { enemies.splice(ei, 1); bullets.splice(bi, 1); score += 150; } });
+                if(en.y > canvas.height + 100) enemies.splice(ei, 1);
+            });
+            document.getElementById('score-val').innerText = score.toString().padStart(4, '0');
+            requestAnimationFrame(gameLoop);
+        }
+        requestAnimationFrame(gameLoop);
+
+        // --- 3. RE-BUILT MESSENGER (WORKING) ---
+        function toggleGhostMode() { isGhostMode = !isGhostMode; document.getElementById('ghost-btn').style.opacity = isGhostMode ? "1" : "0.3"; }
+        
+        function handleSendClick() {
+            const inp = document.getElementById('msg-input');
+            const text = inp.value.trim();
+            if(!text || !db) return;
+            
+            const msgData = {
+                text: text,
+                sender: myId,
+                type: 'text',
+                ghost: isGhostMode,
+                time: new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})
+            };
+
+            db.ref('global_vault').push(msgData).then((snap) => {
+                if(isGhostMode) setTimeout(() => db.ref('global_vault/' + snap.key).remove(), 15000);
+            });
+            inp.value = "";
+        }
+
+        function sendPhoto(el) {
+            const file = el.files[0];
+            if(!file || !db) return;
+            const reader = new FileReader();
+            reader.onload = e => {
+                db.ref('global_vault').push({ text: e.target.result, sender: myId, type: 'photo', ghost: isGhostMode, time: new Date().toLocaleTimeString() });
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function renderMessage(m, id) {
+            if(document.getElementById('msg-'+id)) return;
+            const chatBox = document.getElementById('chat-box');
+            const div = document.createElement('div');
+            div.id = 'msg-'+id;
+            div.className = `msg shadow-xl ${m.sender === myId ? 'sent' : 'received'} ${m.ghost ? 'ghost-active' : ''}`;
+            
+            if(m.type === 'photo') {
+                const img = new Image(); img.src = m.text; img.className = "rounded-lg max-h-60";
+                img.onload = () => chatBox.scrollTop = chatBox.scrollHeight;
+                div.appendChild(img);
+            } else { div.innerHTML = `<div>${m.text}</div>`; }
+
+            if(m.reaction) {
+                const r = document.createElement('div'); r.className = "reaction-badge"; r.innerText = m.reaction; div.appendChild(r);
+            }
+
+            div.innerHTML += `<div class="text-[8px] text-right opacity-40 mt-1 font-black">${m.time}</div>`;
+            
+            // Double Tap Reaction
+            let lastTap = 0;
+            div.addEventListener('click', () => {
+                let now = Date.now();
+                if(now - lastTap < 300) db.ref('global_vault/'+id).update({reaction: '鉂わ笍'});
+                lastTap = now;
+            });
+
+            // Long Press Delete
+            let pressTimer;
+            div.addEventListener('touchstart', () => { pressTimer = setTimeout(() => { if(confirm("Delete for everyone?")) db.ref('global_vault/'+id).remove(); }, 800); });
+            div.addEventListener('touchend', () => clearTimeout(pressTimer));
+
+            chatBox.appendChild(div);
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        function listenMessages() {
+            if(!db) return;
+            // Listen to ONE shared node
+            db.ref('global_vault').limitToLast(20).on('child_added', snap => renderMessage(snap.val(), snap.key));
+            db.ref('global_vault').on('child_removed', snap => document.getElementById('msg-' + snap.key)?.remove());
+            db.ref('global_vault').on('child_changed', snap => {
+                const badge = document.getElementById('msg-' + snap.key);
+                if(badge && snap.val().reaction) {
+                    let rb = badge.querySelector('.reaction-badge') || document.createElement('div');
+                    rb.className = "reaction-badge"; rb.innerText = snap.val().reaction; badge.appendChild(rb);
+                }
+            });
+            db.ref('typing/' + getFriendId()).on('value', snap => { document.getElementById('typing-status').innerText = snap.val() ? "BUFFERING_DATA..." : "LINK_ESTABLISHED"; });
+        }
+
+        // --- 4. HUD & SYSTEM ---
+        let hudCount = 0, hudTime = 0;
+        function handleHUDClick() {
+            if(Date.now() - hudTime < 500) hudCount++; else hudCount = 1;
+            hudTime = Date.now(); if(hudCount >= 3) { document.getElementById('secret-box').style.display = 'block'; document.getElementById('pass-input').focus(); }
+        }
+        function checkAccess(el) { if(el.value === "8594") { gameActive = false; document.getElementById('game-view').classList.add('hidden'); document.getElementById('messenger-view').classList.remove('hidden'); if(db) listenMessages(); }}
+        function switchUser() { 
+            let next = (myId === "userA" ? "userB" : "userA");
+            localStorage.setItem('space_uid', next);
+            alert("Switched to: " + next);
+            location.reload(); 
+        }
+        function notifyTyping() { if(db) { db.ref('typing/' + myId).set(true); setTimeout(() => db.ref('typing/' + myId).set(false), 2000); }}
+        function updateHUD() { document.getElementById('hp-fill').style.width = (hearts / 5 * 100) + "%"; if(hearts<=0) location.reload(); }
+
+        const peer = new Peer(myId);
+        let currentCall, localStream;
+        peer.on('call', call => { currentCall = call; document.getElementById('call-overlay').classList.remove('hidden'); document.getElementById('ans-btn').classList.remove('hidden'); });
+        async function initiateCall(type) {
+            localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: type === 'video' });
+            document.getElementById('call-overlay').classList.remove('hidden');
+            if(type === 'video') { document.getElementById('local-video').classList.remove('hidden'); document.getElementById('local-video').srcObject = localStream; }
+            peer.call(getFriendId(), localStream).on('stream', rem => document.getElementById('remote-video').srcObject = rem);
+        }
+        async function acceptCall() {
+            localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+            currentCall.answer(localStream);
+            currentCall.on('stream', rem => document.getElementById('remote-video').srcObject = rem);
+            document.getElementById('ans-btn').classList.add('hidden');
+        }
+        function endCall() { location.reload(); }
+        document.getElementById('msg-input').onkeypress = e => { if(e.key==='Enter') handleSendClick(); };
+    </script>
+</body>
+</html>
